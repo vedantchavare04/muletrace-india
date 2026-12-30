@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0a0b0d;
+  --color-blue: #0b4dff;
+  --color-sky: #76a4f7;
+  --color-line: #d8dce3;
+  --color-wash: #f5f8ff;
+  --font-sans: "Inter Tight Variable", sans-serif;
+  --font-pixel: "Pixelify Sans", monospace;
+  --font-mono: "IBM Plex Mono", monospace;
+}
+
+body { @apply bg-white font-sans text-ink antialiased; }
+.sheet { @apply mx-auto max-w-7xl border-x border-line; }
+.band { @apply relative border-b border-line px-5 py-8 md:px-8; }
+.band::after { content: "+"; @apply absolute -bottom-3 -left-[5px] font-mono text-base leading-6; }
+.btn { @apply cursor-pointer border border-ink px-4 py-2 font-mono text-xs hover:bg-ink hover:text-white focus-visible:outline-2 focus-visible:outline-blue; }
+.solid { @apply border-blue bg-blue text-white; }

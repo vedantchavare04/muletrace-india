@@ -1,0 +1,1 @@
+{"name":"muletrace","private":true,"workspaces":["apps/*","packages/*"],"scripts":{"dev":"bun --cwd apps/web dev","build":"bun --cwd apps/web run build","start":"bun --cwd apps/web run start","test":"bun test packages","data":"bun packages/engine/export.ts"}}
