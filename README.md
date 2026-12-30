@@ -4,7 +4,7 @@ Finds mule-account patterns in payment data, replays the trail and explains each
 
 ## Run
     bun install
-    bun run dev      # http://localhost:3000
+    bun run dev     
     bun test packages
     bun run build
 
