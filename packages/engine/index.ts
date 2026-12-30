@@ -1,3 +1,5 @@
+export { parseCsv } from "./csv";
+
 export type Tx = { id: string; from: string; to: string; amount: number; minute: number; device?: string };
 export type Signal = { kind: "pass" | "split" | "collect" | "loop" | "device"; points: number; reason: string; txs: string[] };
 export type Account = { id: string; score: number; band: string; signals: Signal[]; ring?: number };
@@ -43,25 +45,6 @@ export function makeData(): { txs: Tx[]; mules: string[] } {
   return { txs: txs.sort((a, b) => a.minute - b.minute), mules };
 }
 
-export function parseCsv(text: string): Tx[] {
-  const [head, ...rows] = text.trim().split(/\r?\n/);
-  const cols = head.split(",").map((c) => c.trim().toLowerCase());
-  for (const need of ["id", "from", "to", "amount", "minute"])
-    if (!cols.includes(need)) throw new Error(`The file needs a "${need}" column.`);
-  if (!rows.length) throw new Error("The file has no payments.");
-  const seen = new Set<string>();
-  return rows.map((row, i) => {
-    const cell = row.split(",").map((c) => c.trim());
-    const get = (k: string) => cell[cols.indexOf(k)] ?? "";
-    const tx = { id: get("id"), from: get("from"), to: get("to"), amount: Number(get("amount")), minute: Number(get("minute")), device: get("device") || undefined };
-    if (!tx.id || !tx.from || !tx.to || !(tx.amount > 0) || !get("minute") || !(tx.minute >= 0))
-      throw new Error(`Row ${i + 2} has a missing or invalid value.`);
-    if (seen.has(tx.id)) throw new Error(`Row ${i + 2} repeats the id ${tx.id}.`);
-    seen.add(tx.id);
-    return tx;
-  }).sort((a, b) => a.minute - b.minute);
-}
-
 export function analyse(txs: Tx[]): Account[] {
   const ids = [...new Set(txs.flatMap((t) => [t.from, t.to]))];
   const inbox = new Map(ids.map((i) => [i, [] as Tx[]]));
@@ -72,6 +55,10 @@ export function analyse(txs: Tx[]): Account[] {
     outbox.get(t.from)!.push(t);
     if (t.device) devices.set(t.device, (devices.get(t.device) ?? new Set()).add(t.from));
   }
+
+  const phones = new Map<string, string>();
+  for (const [name, users] of devices)
+    if (users.size >= 3) for (const user of users) if (!phones.has(user)) phones.set(user, name);
 
   const loopFrom = (start: string, at: string, after: number, path: Tx[]): Tx[] | null => {
     for (const t of outbox.get(at)!) {
@@ -121,11 +108,8 @@ export function analyse(txs: Tx[]): Account[] {
     }
     const loop = loopFrom(id, id, 0, []);
     if (loop) add("loop", 30, `Money returned to this account through ${loop.length - 1} others within an hour.`, loop);
-    for (const [name, users] of devices)
-      if (users.size >= 3 && users.has(id)) {
-        add("device", 25, `Phone ${name} is also used by ${users.size - 1} other accounts.`, outs.filter((t) => t.device === name));
-        break;
-      }
+    const phone = phones.get(id);
+    if (phone) add("device", 25, `Phone ${phone} is also used by ${devices.get(phone)!.size - 1} other accounts.`, outs.filter((t) => t.device === phone));
 
     const score = Math.min(100, signals.reduce((s, x) => s + x.points, 0));
     return { id, score, band: band(score), signals } as Account;
@@ -138,8 +122,8 @@ export function analyse(txs: Tx[]): Account[] {
     const queue = [seed];
     seed.ring = ++ring;
     for (const a of queue)
-      for (const t of txs) {
-        const other = t.from === a.id ? flagged.get(t.to) : t.to === a.id ? flagged.get(t.from) : undefined;
+      for (const t of [...outbox.get(a.id)!, ...inbox.get(a.id)!]) {
+        const other = flagged.get(t.from === a.id ? t.to : t.from);
         if (other && !other.ring) {
           other.ring = ring;
           queue.push(other);
@@ -149,8 +133,15 @@ export function analyse(txs: Tx[]): Account[] {
   return accounts;
 }
 
-export const held = (txs: Tx[], id: string, now: number) =>
-  Math.max(0, txs.filter((t) => t.minute <= now).reduce((s, t) => s + (t.to === id ? t.amount : t.from === id ? -t.amount : 0), 0));
+export function balances(txs: Tx[], now: number) {
+  const net = new Map<string, number>();
+  for (const t of txs) {
+    if (t.minute > now) continue;
+    net.set(t.to, (net.get(t.to) ?? 0) + t.amount);
+    net.set(t.from, (net.get(t.from) ?? 0) - t.amount);
+  }
+  return (id: string) => Math.max(0, net.get(id) ?? 0);
+}
 
 export function evaluate(accounts: Account[], mules: string[]) {
   const truth = new Set(mules);

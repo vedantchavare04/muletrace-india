@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   analyse,
+  balances,
   evaluate,
-  held,
   inr,
   makeData,
   parseCsv,
@@ -11,6 +11,12 @@ import {
 } from "@muletrace/engine";
 
 const demo = makeData();
+
+const fingerprint = (txs: Tx[]) =>
+  txs
+    .map((t) => [t.id, t.from, t.to, t.amount, t.minute, t.device].join())
+    .sort()
+    .join("|");
 
 function save(name: string, body: string) {
   const link = document.createElement("a");
@@ -32,11 +38,12 @@ export default function Page() {
   const accounts = useMemo(() => analyse(txs), [txs]);
   const end = txs.at(-1)!.minute;
   const time = Math.min(now, end);
+  const held = useMemo(() => balances(txs, time), [txs, time]);
   const queue = accounts
     .filter((a) => a.score >= 30)
     .sort(
       (a, b) =>
-        held(txs, b.id, time) - held(txs, a.id, time) || b.score - a.score,
+        held(b.id) - held(a.id) || b.score - a.score,
     );
   const account = accounts.find((a) => a.id === picked);
 
@@ -68,9 +75,16 @@ export default function Page() {
 
   useEffect(() => {
     if (!playing) return;
-    const timer = setInterval(() => setNow((n) => n + 1), 350);
+    const timer = setInterval(
+      () =>
+        setNow((n) => {
+          const next = trail.find((t) => t.minute > n)?.minute;
+          return next && next - n > 30 ? next : n + 1;
+        }),
+      350,
+    );
     return () => clearInterval(timer);
-  }, [playing]);
+  }, [playing, trail]);
   useEffect(() => {
     if (playing && now >= (trail.at(-1)?.minute ?? end)) setPlaying(false);
   }, [now, playing, trail, end]);
@@ -85,7 +99,7 @@ export default function Page() {
     try {
       const next = parseCsv(await file.text());
       setTxs(next);
-      setDemo(false);
+      setDemo(fingerprint(next) === fingerprint(demo.txs));
       setPicked(analyse(next).sort((a, b) => b.score - a.score)[0].id);
       setNow(next.at(-1)!.minute);
       setPlaying(false);
@@ -110,7 +124,10 @@ export default function Page() {
             type="file"
             accept=".csv"
             className="sr-only"
-            onChange={(e) => upload(e.target.files?.[0])}
+            onChange={(e) => {
+              upload(e.target.files?.[0]);
+              e.target.value = "";
+            }}
           />
         </label>
       </nav>
@@ -187,7 +204,7 @@ export default function Page() {
                     </small>
                   </span>
                   <span className="font-mono text-sm">
-                    {inr(held(txs, a.id, time))}
+                    {inr(held(a.id))}
                   </span>
                 </button>
               </li>
@@ -316,7 +333,7 @@ export default function Page() {
               <span className="text-2xl">/100</span>
             </p>
             <p className="mb-4">
-              {inr(held(txs, account.id, time))} observed still held at{" "}
+              {inr(held(account.id))} observed still held at{" "}
               {clock(time)}. This is not a claim about whose money it is.
             </p>
             <div className="flex flex-wrap gap-2">
